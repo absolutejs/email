@@ -6,6 +6,16 @@
 			"changes": [
 				{
 					"kind": "added",
+					"summary": "Add attachment-aware Gmail, Graph and IMAP mailbox readers."
+				}
+			],
+			"date": "2026-12-08",
+			"version": "0.12.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "added",
 					"summary": "Add host-controlled bounded retries for throttled Gmail reads without retrying sends or permission errors",
 					"symbols": [
 						"createRetryingGmailReadFetch"

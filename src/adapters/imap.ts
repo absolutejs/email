@@ -1,10 +1,8 @@
-import { ImapFlow } from "imapflow";
+import { withImapMailbox } from "../imapSession";
 import type { MailboxAuth, NormalizedEmailMessage } from "../types";
 import { cleanEmail, directionFor, parseDate } from "../utils";
 
 const DEFAULT_LIMIT = 100;
-const DEFAULT_MAILBOX = "INBOX";
-const DEFAULT_PORT = 993;
 
 export type ImapMailboxConfig = {
   accountEmail: string;
@@ -57,74 +55,59 @@ export const fetchImapMessages = async (
   config: ImapMailboxConfig,
   options: ImapFetchOptions = {},
 ): Promise<ImapFetchResult> => {
-  const client = new ImapFlow({
-    auth: config.auth,
-    host: config.host,
-    logger: false,
-    port: config.port ?? DEFAULT_PORT,
-    secure: config.secure ?? true,
-  });
-  await client.connect();
-  try {
-    const lock = await client.getMailboxLock(config.mailbox ?? DEFAULT_MAILBOX);
-    try {
-      const mailbox = client.mailbox;
-      const exists = mailbox ? mailbox.exists : 0;
-      const limit = options.limit ?? DEFAULT_LIMIT;
-      const min = Math.max(1, exists - limit + 1);
-      const sequence = exists > 0 ? `${min}:*` : "";
-      if (!sequence) return { cursor: options.cursor ?? null, messages: [] };
-      const messages: NormalizedEmailMessage[] = [];
-      let highestUid = Number(options.cursor ?? 0);
-      for await (const message of client.fetch(sequence, {
-        bodyParts: ["text"],
-        envelope: true,
-        headers: ["authentication-results"],
-        internalDate: true,
-        uid: true,
-      })) {
-        if (options.cursor && message.uid <= Number(options.cursor)) continue;
-        const occurredAt = parseDate(
-          message.internalDate instanceof Date
-            ? message.internalDate.toISOString()
-            : message.internalDate,
-        );
-        if (
-          options.since &&
-          (!Number.isFinite(occurredAt.getTime()) || occurredAt < options.since)
-        ) {
-          continue;
-        }
-        const text = message.bodyParts?.get("text")?.toString("utf8") ?? null;
-        const from = addressList(message.envelope?.from)[0] ?? null;
-        highestUid = Math.max(highestUid, message.uid);
-        messages.push({
-          accountEmail: cleanEmail(config.accountEmail),
-          authenticationResults: authenticationResultsFromHeaders(
-            message.headers,
-          ),
-          bodyText: text,
-          direction: directionFor(config.accountEmail, from?.address),
-          from,
-          id: `imap:${config.accountEmail}:${message.uid}`,
-          occurredAt,
-          provider: "imap",
-          raw: { uid: message.uid },
-          snippet: text ? text.slice(0, 240) : null,
-          subject: message.envelope?.subject ?? null,
-          threadId: message.envelope?.messageId ?? null,
-          to: addressList(message.envelope?.to),
-        });
+  return withImapMailbox(config, async (client) => {
+    const mailbox = client.mailbox;
+    const exists = mailbox ? mailbox.exists : 0;
+    const limit = options.limit ?? DEFAULT_LIMIT;
+    const min = Math.max(1, exists - limit + 1);
+    const sequence = exists > 0 ? `${min}:*` : "";
+    if (!sequence) return { cursor: options.cursor ?? null, messages: [] };
+    const messages: NormalizedEmailMessage[] = [];
+    let highestUid = Number(options.cursor ?? 0);
+    for await (const message of client.fetch(sequence, {
+      bodyParts: ["text"],
+      envelope: true,
+      headers: ["authentication-results"],
+      internalDate: true,
+      uid: true,
+    })) {
+      if (options.cursor && message.uid <= Number(options.cursor)) continue;
+      const occurredAt = parseDate(
+        message.internalDate instanceof Date
+          ? message.internalDate.toISOString()
+          : message.internalDate,
+      );
+      if (
+        options.since &&
+        (!Number.isFinite(occurredAt.getTime()) || occurredAt < options.since)
+      ) {
+        continue;
       }
-
-      return {
-        cursor: highestUid > 0 ? String(highestUid) : (options.cursor ?? null),
-        messages,
-      };
-    } finally {
-      lock.release();
+      const text = message.bodyParts?.get("text")?.toString("utf8") ?? null;
+      const from = addressList(message.envelope?.from)[0] ?? null;
+      highestUid = Math.max(highestUid, message.uid);
+      messages.push({
+        accountEmail: cleanEmail(config.accountEmail),
+        authenticationResults: authenticationResultsFromHeaders(
+          message.headers,
+        ),
+        bodyText: text,
+        direction: directionFor(config.accountEmail, from?.address),
+        from,
+        id: `imap:${config.accountEmail}:${message.uid}`,
+        occurredAt,
+        provider: "imap",
+        raw: { uid: message.uid },
+        snippet: text ? text.slice(0, 240) : null,
+        subject: message.envelope?.subject ?? null,
+        threadId: message.envelope?.messageId ?? null,
+        to: addressList(message.envelope?.to),
+      });
     }
-  } finally {
-    await client.logout().catch(() => undefined);
-  }
+
+    return {
+      cursor: highestUid > 0 ? String(highestUid) : (options.cursor ?? null),
+      messages,
+    };
+  });
 };

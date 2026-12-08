@@ -165,3 +165,5 @@ The default layout remains a code immediately following its configured marker.
 `sendGmailMessage(message, { fetch, signal })` sends a plain-text MIME message with up to five attachments (10 MB total). Bind `fetch` to host-authorized credentials and egress; the package never obtains credentials or grants approval. `buildOutgoingMime` is available for inspection. Supply a stable RFC Message-ID, and both `threadId` and `inReplyTo` for replies.
 
 Sending is a single attempt. `EmailSendError.outcome` distinguishes explicit rejection from `unknown`; never automatically retry an unknown send. Gmail's Message-ID is for reconciliation, not an idempotency guarantee. Hosts must gate exact input through approval and use durable execution before invoking this API.
+
+The /mailbox entry point exports createGmailMailboxReader, createGraphMailboxReader and createIMAPMailboxReader for message listing. Gmail and Graph include file attachments and support continuation cursors scoped to the selected mailbox. IMAP returns a bounded window with message bodies. The default IMAP reader shares the managed mailbox session used by the existing incremental adapter.
