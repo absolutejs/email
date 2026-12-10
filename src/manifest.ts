@@ -1,5 +1,5 @@
 import { defineManifest, toolFactory } from "@absolutejs/manifest";
-import { Type } from "@sinclair/typebox";
+import { Type } from "typebox";
 import { fetchImapMessages } from "./adapters/imap";
 import type { ImapMailboxConfig } from "./adapters/imap";
 import type { GmailClient } from "./adapters/gmail";
