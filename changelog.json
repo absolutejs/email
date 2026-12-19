@@ -5,6 +5,19 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "Health checks no longer read scattered failures on a busy app as failures in a row: the first success after a failure is always counted.",
+					"symbols": [
+						"createEmailHealthChecks"
+					]
+				}
+			],
+			"date": "2026-12-19",
+			"version": "0.13.1"
+		},
+		{
+			"changes": [
+				{
 					"kind": "added",
 					"summary": "Health checks for @absolutejs/health at @absolutejs/email/health: sending, inbox sync (Gmail, Microsoft 365, IMAP, Resend), push subscriptions and inbound webhooks, recorded as they happen. A refused credential fails at once and says to reconnect; a push subscription that ran out unrenewed fails; rate limits only warn.",
 					"symbols": [
