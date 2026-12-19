@@ -12,6 +12,12 @@ import {
   parseDate,
   stripHtml,
 } from "../utils";
+import {
+  emailStatusKind,
+  recordEmailFailure,
+  recordEmailSubscription,
+  recordEmailSuccess,
+} from "../healthLog";
 
 const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
 const DEFAULT_PAGE_SIZE = 150;
@@ -133,16 +139,19 @@ export const createMicrosoftGraphEmailClient = (
       },
       fetcher,
     );
+    const provider = { provider: "Microsoft 365" };
     if (!response.ok || !isSubscription(response.body)) {
+      recordEmailFailure("subscriptions", emailStatusKind(response.status), `Graph subscription ${input.subscriptionId ? "renewal" : "creation"} failed (${response.status})`, provider);
       return { expiration: null, id: input.subscriptionId ?? null };
     }
+    const expiration = response.body.expirationDateTime
+      ? new Date(response.body.expirationDateTime)
+      : input.expiration;
+    const id = response.body.id ?? input.subscriptionId ?? null;
+    recordEmailSuccess("subscriptions", provider);
+    if (id) recordEmailSubscription("Microsoft 365", id, expiration.getTime());
 
-    return {
-      expiration: response.body.expirationDateTime
-        ? new Date(response.body.expirationDateTime)
-        : input.expiration,
-      id: response.body.id ?? input.subscriptionId ?? null,
-    };
+    return { expiration, id };
   },
   getMessage: async (id) => {
     const response = await fetchJson<MicrosoftGraphMessage>(

@@ -1,3 +1,4 @@
+import { recordEmailFailure, recordEmailSuccess } from "../healthLog";
 export type MicrosoftGraphWebhookBody = {
   value?: {
     clientState?: string;
@@ -13,9 +14,17 @@ export type MicrosoftGraphWebhookPayload = {
 export const parseMicrosoftGraphWebhook = (
   body: MicrosoftGraphWebhookBody,
   expectedClientState?: string | null,
-) =>
-  (body.value ?? []).filter(
+) => {
+  const items = body.value ?? [];
+  const accepted = items.filter(
     (item): item is MicrosoftGraphWebhookPayload =>
       Boolean(item.subscriptionId) &&
       (!expectedClientState || item.clientState === expectedClientState),
   );
+  const provider = { provider: "Microsoft 365" };
+  if (accepted.length > 0) recordEmailSuccess("inbound", provider);
+  else if (items.length > 0)
+    recordEmailFailure("inbound", "rejected", "client state did not match", provider);
+
+  return accepted;
+};

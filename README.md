@@ -82,6 +82,35 @@ Email codes remain bearer values and are not phishing-resistant. Prefer OAuth,
 passkeys, or provider-native delegated actions whenever the upstream service
 supports them.
 
+## Health checks
+
+`@absolutejs/email/health` gives `@absolutejs/health` this package's own
+checks, described so a status page can import them from `/readyz/describe`.
+Nothing to wire: every Gmail send, mailbox read, push subscription and inbound
+webhook is recorded as it happens, per process.
+
+```ts
+import { createHealthChecker } from "@absolutejs/health";
+import { createEmailHealthChecks } from "@absolutejs/email/health";
+
+const checker = createHealthChecker({
+  checks: createEmailHealthChecks({ group: "Email" }),
+});
+```
+
+Quiet is never broken: an app that hasn't sent or read mail passes.
+
+| Check | Audience | Impact | Fails when |
+| --- | --- | --- | --- |
+| `email_sending` "Email sending" | public | partial outage | Gmail refuses the account (401/403, fails at once until a send succeeds), or 3 sends in a row fail |
+| `email_mailbox_reads` "Inbox sync" | public | degraded | Gmail, Microsoft 365, IMAP or Resend refuses the account, or one provider's reads fail 3 in a row; rate limits only warn |
+| `email_push_subscriptions` | team | degraded | a Gmail watch or Graph subscription ran out without being renewed, or renewals fail 3 in a row |
+| `email_inbound_webhooks` | team | degraded | every recent notification is rejected (wrong Graph client state, unreadable Pub/Sub or Resend events); stray junk only warns |
+
+Options: `windowMs` (5 min), `failAfter` (3), `graceMs` (2 min after start a
+failing check passes with `observed.wouldBe`), `exclude`, and `describe` to
+change any check's title, impact, audience, group or summary.
+
 ## Install
 
 ```bash

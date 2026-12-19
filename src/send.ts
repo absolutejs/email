@@ -1,3 +1,4 @@
+import { emailStatusKind, recordEmailFailure, recordEmailSuccess } from './healthLog';
 /** Host-bound Gmail sending. The caller owns approvals, credentials and durable
  * execution. There are deliberately no retries: Gmail has no send idempotency key. */
 export type OutgoingEmail = {
@@ -67,11 +68,21 @@ export const sendGmailMessage = async (input: OutgoingEmail, options: {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ raw, ...(input.threadId ? { threadId: input.threadId } : {}) }), ...(options.signal ? { signal: options.signal } : {})
     });
-  } catch { throw new EmailSendError('unknown'); }
-  if (!response.ok) throw new EmailSendError([400,401,403,404,413,422,429].includes(response.status) ? 'rejected' : 'unknown', response.status);
+  } catch (error) {
+    recordEmailFailure('sending', 'network', error, { provider: 'Gmail' });
+    throw new EmailSendError('unknown');
+  }
+  if (!response.ok) {
+    recordEmailFailure('sending', emailStatusKind(response.status), `Gmail answered ${response.status}`, { provider: 'Gmail' });
+    throw new EmailSendError([400,401,403,404,413,422,429].includes(response.status) ? 'rejected' : 'unknown', response.status);
+  }
   try {
     const result = await response.json() as { id?: unknown; threadId?: unknown };
     if (typeof result.id !== 'string' || !result.id || typeof result.threadId !== 'string' || !result.threadId) throw new Error();
+    recordEmailSuccess('sending', { provider: 'Gmail' });
     return { id: result.id, threadId: result.threadId, messageId: input.messageId };
-  } catch { throw new EmailSendError('unknown', response.status); }
+  } catch {
+    recordEmailFailure('sending', 'unknown', 'Gmail sent an unreadable answer', { provider: 'Gmail' });
+    throw new EmailSendError('unknown', response.status);
+  }
 };

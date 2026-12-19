@@ -1,4 +1,9 @@
 import type { EmailAddress, EmailFetch, FetchJsonResult } from "./types";
+import {
+  emailStatusKind,
+  recordEmailFailure,
+  recordEmailSuccess,
+} from "./healthLog";
 
 export const cleanEmail = (value: string | null | undefined) =>
   (value ?? "").trim().toLowerCase();
@@ -37,6 +42,14 @@ export const directionFor = (accountEmail: string, from?: string | null) =>
 export const firstAddress = (addresses: EmailAddress[]) =>
   cleanEmail(addresses[0]?.address);
 
+/** Which account API a request goes to, for the health log. */
+const apiProvider = (input: string) => {
+  if (input.startsWith("https://gmail.googleapis.com/")) return "Gmail";
+  if (input.startsWith("https://graph.microsoft.com/")) return "Microsoft 365";
+
+  return undefined;
+};
+
 export const fetchJson = async <T>(
   input: string,
   accessToken: string,
@@ -51,6 +64,17 @@ export const fetchJson = async <T>(
       ...(init?.headers ?? {}),
     },
   }).catch(() => null);
+  const provider = apiProvider(input);
+  const status = response?.status ?? 0;
+  if (provider && (response?.ok || status === 404))
+    recordEmailSuccess("mailbox", { provider });
+  else if (provider)
+    recordEmailFailure(
+      "mailbox",
+      emailStatusKind(status),
+      `${provider} answered ${status || "nothing"}`,
+      { provider },
+    );
   if (!response) return { body: null, ok: false, status: 0 };
   const body = (await response.json().catch(() => null)) as T | null;
 

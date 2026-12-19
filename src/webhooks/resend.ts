@@ -5,6 +5,11 @@ import type { EmailFetch } from "../types";
 import { parseMailbox, parseMailboxList } from "../inbound";
 import type { InboundEmailMessage } from "../inbound";
 import { stripHtml } from "../utils";
+import {
+  emailStatusKind,
+  recordEmailFailure,
+  recordEmailSuccess,
+} from "../healthLog";
 
 const RESEND_API = "https://api.resend.com";
 const RECEIVED_EVENT = "email.received";
@@ -124,8 +129,11 @@ export const parseResendInboundWebhook = (
   const type = asString(body.type);
   if (type && type !== RECEIVED_EVENT) return null;
   const source = isRecord(body.data) ? body.data : body;
+  const inbound = eventDataToInbound(source);
+  if (inbound) recordEmailSuccess("inbound", { provider: "Resend" });
+  else recordEmailFailure("inbound", "rejected", "unreadable email.received event", { provider: "Resend" });
 
-  return eventDataToInbound(source);
+  return inbound;
 };
 
 /** GET /emails/receiving/:id — the full received message (text, html,
@@ -140,7 +148,12 @@ export const fetchResendReceivedEmail = async (
     `${RESEND_API}/emails/receiving/${encodeURIComponent(emailId)}`,
     { headers: { Authorization: `Bearer ${apiKey}` } },
   ).catch(() => null);
-  if (!response?.ok) return null;
+  if (!response?.ok) {
+    const status = response?.status ?? 0;
+    recordEmailFailure("mailbox", emailStatusKind(status), `Resend answered ${status || "nothing"}`, { provider: "Resend" });
+    return null;
+  }
+  recordEmailSuccess("mailbox", { provider: "Resend" });
   const payload: unknown = await response.json().catch(() => null);
   if (!isRecord(payload)) return null;
   const inbound = eventDataToInbound({ ...payload, email_id: emailId });
