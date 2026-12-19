@@ -130,6 +130,17 @@ describe("createEmailHealthChecks", () => {
     expect(result.message).toContain("client state");
   });
 
+  test("scattered failures among quick successes are not in a row", async () => {
+    const check = run();
+    for (let index = 0; index < 3; index += 1) {
+      recordEmailSuccess("sending", { provider: "Gmail" }, clock + index * 10);
+      recordEmailFailure("sending", "outage", "503", { provider: "Gmail" }, clock + index * 10 + 5);
+    }
+    const result = await check("email_sending");
+    expect(result.status).toBe("warn");
+    expect(result.observed?.["failuresInRow"]).toBe(1);
+  });
+
   test("startup grace: failing passes with what it would be", async () => {
     const checks = createEmailHealthChecks({ graceMs: 2 * MINUTE, now });
     recordEmailFailure("sending", "authentication", "401", { provider: "Gmail" });

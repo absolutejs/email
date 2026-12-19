@@ -120,7 +120,10 @@ export const recordEmailFailure = (
   error?: unknown,
   detail?: Record<string, string>,
   when = Date.now(),
-) =>
+) => {
+  // The first success after a failure must be kept however soon it comes, or
+  // scattered failures on a busy app would read as failures in a row.
+  log.lastSuccess.delete(`${series}:${detail?.["provider"] ?? ""}`);
   append(series, {
     at: when,
     kind,
@@ -128,6 +131,7 @@ export const recordEmailFailure = (
     ...(error !== undefined && { error: describeError(error) }),
     ...(detail && { detail }),
   });
+};
 
 /** A push subscription was created or renewed and now runs until `expiresAt`. */
 export const recordEmailSubscription = (
