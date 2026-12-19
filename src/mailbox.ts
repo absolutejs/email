@@ -1,3 +1,4 @@
+import { observeMailboxReads } from "./healthLog";
 import { withImapMailbox } from "./imapSession";
 import { connect as connectTls } from "node:tls";
 
@@ -349,7 +350,8 @@ const fetchGmailWithRetry = async (
 
 export const createGmailMailboxReader = (
   config: GmailEmailSyncConfig,
-): MailboxClient => ({
+): MailboxClient =>
+  observeMailboxReads("Gmail", {
   listMessages: async (
     input?: MailboxListInput,
   ): Promise<MailboxListResult> => {
@@ -479,11 +481,12 @@ export const createGmailMailboxReader = (
       nextCursor: listJson.nextPageToken,
     };
   },
-});
+  });
 
 export const createGraphMailboxReader = (
   config: GraphEmailSyncConfig,
-): MailboxClient => ({
+): MailboxClient =>
+  observeMailboxReads("Microsoft 365", {
   listMessages: async (
     input?: MailboxListInput,
   ): Promise<MailboxListResult> => {
@@ -603,11 +606,12 @@ export const createGraphMailboxReader = (
       nextCursor: listJson["@odata.nextLink"],
     };
   },
-});
+  });
 
 export const createIMAPMailboxReader = (
   config: IMAPEmailSyncConfig,
-): MailboxClient => ({
+): MailboxClient =>
+  observeMailboxReads("IMAP", {
   listMessages: async (
     input?: MailboxListInput,
   ): Promise<MailboxListResult> => {
@@ -752,4 +756,4 @@ export const createIMAPMailboxReader = (
       socket.destroy();
     }
   },
-});
+  });

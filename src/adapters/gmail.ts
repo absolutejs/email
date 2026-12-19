@@ -13,6 +13,12 @@ import {
   parseDate,
   stripHtml,
 } from "../utils";
+import {
+  emailStatusKind,
+  recordEmailFailure,
+  recordEmailSubscription,
+  recordEmailSuccess,
+} from "../healthLog";
 
 const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
 const MAX_HISTORY_PAGES = 5;
@@ -271,14 +277,18 @@ export const createGmailClient = (
       fetcher,
     );
     if (!response.ok || !response.body) {
+      recordEmailFailure("subscriptions", emailStatusKind(response.status), `Gmail watch failed (${response.status})`, { provider: "Gmail" });
       throw new Error(`Gmail watch failed (${response.status})`);
     }
+    const expiration = response.body.expiration
+      ? new Date(Number(response.body.expiration))
+      : new Date(Date.now() + MAX_WATCH_LEASE_MS);
+    recordEmailSuccess("subscriptions", { provider: "Gmail" });
+    recordEmailSubscription("Gmail", topicName, expiration.getTime());
 
     return {
       cursor: response.body.historyId ?? null,
-      expiration: response.body.expiration
-        ? new Date(Number(response.body.expiration))
-        : new Date(Date.now() + MAX_WATCH_LEASE_MS),
+      expiration,
       id: topicName,
     };
   },

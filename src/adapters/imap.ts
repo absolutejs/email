@@ -1,6 +1,7 @@
 import { withImapMailbox } from "../imapSession";
 import type { MailboxAuth, NormalizedEmailMessage } from "../types";
 import { cleanEmail, directionFor, parseDate } from "../utils";
+import { observeMailboxReads } from "../healthLog";
 
 const DEFAULT_LIMIT = 100;
 
@@ -54,6 +55,12 @@ const authenticationResultsFromHeaders = (headers: Buffer | undefined) =>
 export const fetchImapMessages = async (
   config: ImapMailboxConfig,
   options: ImapFetchOptions = {},
+): Promise<ImapFetchResult> =>
+  observeMailboxReads("IMAP", { listMessages: () => readImapMessages(config, options) }).listMessages();
+
+const readImapMessages = async (
+  config: ImapMailboxConfig,
+  options: ImapFetchOptions,
 ): Promise<ImapFetchResult> => {
   return withImapMailbox(config, async (client) => {
     const mailbox = client.mailbox;

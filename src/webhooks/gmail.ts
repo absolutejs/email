@@ -1,3 +1,4 @@
+import { recordEmailFailure, recordEmailSuccess } from "../healthLog";
 export type GmailPubSubWebhookBody = {
   message?: {
     data?: string;
@@ -17,6 +18,17 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const parseGmailPubSubWebhook = (
   body: unknown,
 ): GmailPubSubPayload | null => {
+  const payload = readGmailPubSub(body);
+  if (payload) recordEmailSuccess("inbound", { provider: "Gmail" });
+  else
+    recordEmailFailure("inbound", "rejected", "unreadable Pub/Sub notification", {
+      provider: "Gmail",
+    });
+
+  return payload;
+};
+
+const readGmailPubSub = (body: unknown): GmailPubSubPayload | null => {
   if (!isRecord(body) || !isRecord(body.message)) return null;
   const data = body.message.data;
   if (typeof data !== "string" || !data) return null;
