@@ -21,6 +21,24 @@ Host applications own product policy:
 - database persistence
 - queue scheduling and UI
 
+## Check outgoing copy for unfinished fields
+
+The browser-safe `@absolutejs/email/placeholders` entry point checks one plain
+text string at a time. Use it on the subject and body after rendering templates.
+It returns the first likely field's UTF-16 offsets or `null`. Use the offsets
+for highlighting and keep the text out of logs.
+
+```ts
+import { findEmailPlaceholder } from "@absolutejs/email/placeholders";
+
+const issue = findEmailPlaceholder("Hello [Your Name]");
+if (issue) input.setSelectionRange(issue.start, issue.end);
+```
+
+This optional heuristic recognizes common merge delimiters and English field
+labels. Custom syntax can be missed and literal template examples can match.
+The sending adapters do not apply this check automatically.
+
 ## Tool-confined verification codes
 
 `@absolutejs/email/verification` provides deterministic Gmail, Microsoft Graph,

@@ -6,6 +6,26 @@
 			"changes": [
 				{
 					"kind": "fixed",
+					"summary": "Include the JavaScript for the existing health entry point in the package file list.",
+					"symbols": [
+						"createEmailHealthChecks"
+					]
+				},
+				{
+					"kind": "added",
+					"summary": "Locate likely unfinished merge fields in subject lines and plain text with the browser-safe @absolutejs/email/placeholders entry point.",
+					"symbols": [
+						"findEmailPlaceholder"
+					]
+				}
+			],
+			"date": "2026-12-20",
+			"version": "0.14.0"
+		},
+		{
+			"changes": [
+				{
+					"kind": "fixed",
 					"summary": "Health checks no longer read scattered failures on a busy app as failures in a row: the first success after a failure is always counted.",
 					"symbols": [
 						"createEmailHealthChecks"

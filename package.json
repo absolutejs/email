@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/email",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "description": "Provider-neutral email sync and inbound adapters for AbsoluteJS: Gmail, Microsoft Graph, IMAP, and Resend Inbound.",
   "repository": {
     "type": "git",
@@ -28,7 +28,9 @@
     "dist/manifest.json",
     "dist/verification-imap.js",
     "dist/verification.js",
-    "dist/mailbox.js"
+    "dist/mailbox.js",
+    "dist/health.js",
+    "dist/placeholders.js"
   ],
   "exports": {
     ".": {
@@ -55,10 +57,14 @@
     "./health": {
       "types": "./dist/health.d.ts",
       "import": "./dist/health.js"
+    },
+    "./placeholders": {
+      "types": "./dist/placeholders.d.ts",
+      "import": "./dist/placeholders.js"
     }
   },
   "scripts": {
-    "build": "rm -rf dist && bun build src/index.ts src/mailbox.ts src/manifest.ts src/verification.ts src/verification-imap.ts src/health.ts --outdir dist --root src --target=bun --external imapflow --external @absolutejs/health && tsc --emitDeclarationOnly --project tsconfig.build.json && absolute-manifest emit",
+    "build": "rm -rf dist && bun build src/index.ts src/mailbox.ts src/manifest.ts src/verification.ts src/verification-imap.ts src/health.ts src/placeholders.ts --outdir dist --root src --target=bun --external imapflow --external @absolutejs/health && tsc --emitDeclarationOnly --project tsconfig.build.json && absolute-manifest emit",
     "check:package": "bun run typecheck && bun run test && bun run build && bun run verify-package && absolute-changelog check",
     "format": "prettier --write \"./**/*.{js,ts,json,md}\"",
     "format:check": "prettier --check \"./**/*.{js,ts,json,md}\"",
