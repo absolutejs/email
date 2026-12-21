@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/email",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "description": "Provider-neutral email sync and inbound adapters for AbsoluteJS: Gmail, Microsoft Graph, IMAP, and Resend Inbound.",
   "repository": {
     "type": "git",

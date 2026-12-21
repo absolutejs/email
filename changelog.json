@@ -5,6 +5,19 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "A failed mailbox lookup (EmailVerificationError lookup_failed) keeps its safe message but now carries a cause with only what the failure was: the error's name, its code (or AUTHENTICATIONFAILED for a refused login) and any HTTP status, never the provider's text. Health checks downstream, like Agent Exchange's email source, can tell a refused login from an outage. EmailVerificationError takes an optional { cause }",
+					"symbols": [
+						"EmailVerificationError"
+					]
+				}
+			],
+			"date": "2026-12-21",
+			"version": "0.14.2"
+		},
+		{
+			"changes": [
+				{
 					"detail": "The optional `@absolutejs/health` peer now accepts 0.7 (`>=0.6.0 <0.8.0`), so apps on the current health release no longer get a peer warning. The health checks are tested against 0.7.0.",
 					"kind": "changed",
 					"summary": "Works with @absolutejs/health 0.7"

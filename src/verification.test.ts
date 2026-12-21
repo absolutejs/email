@@ -217,8 +217,52 @@ describe("deterministic email verification parsing", () => {
           },
         },
         query,
+      ).catch((caught: unknown) => {
+        expect(
+          JSON.stringify(caught instanceof Error ? caught.cause : caught),
+        ).not.toContain("482193");
+        throw caught;
+      }),
+    ).rejects.toMatchObject({
+      code: "lookup_failed",
+      message: "The mailbox lookup failed safely.",
+    });
+  });
+
+  test("a lookup failure keeps what it was, never the provider's text", async () => {
+    const causeOf = async (thrown: unknown) => {
+      const error: unknown = await retrieveEmailVerificationCode(
+        {
+          find: () => {
+            throw thrown;
+          },
+        },
+        query,
+      ).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(EmailVerificationError);
+      const cause = error instanceof Error ? error.cause : undefined;
+      expect(cause).toBeInstanceOf(Error);
+      expect(JSON.stringify(cause)).not.toContain("member");
+      expect(cause instanceof Error ? cause.message : "").toBe(
+        "Mailbox lookup failure",
+      );
+      return cause;
+    };
+    expect(
+      await causeOf(new Error("Gmail answered 401 for member@example.net")),
+    ).toMatchObject({ status: 401 });
+    expect(
+      await causeOf(
+        new Error(
+          "AUTHENTICATIONFAILED Invalid credentials for member@example.net",
+        ),
       ),
-    ).rejects.toEqual(new EmailVerificationError("lookup_failed"));
+    ).toMatchObject({ code: "AUTHENTICATIONFAILED" });
+    expect(
+      await causeOf(
+        Object.assign(new Error("connect member"), { code: "ECONNREFUSED" }),
+      ),
+    ).toMatchObject({ code: "ECONNREFUSED" });
   });
 });
 
