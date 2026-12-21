@@ -87,12 +87,41 @@ const SAFE_ERROR_MESSAGES: Record<EmailVerificationErrorCode, string> = {
 export class EmailVerificationError extends Error {
   readonly code: EmailVerificationErrorCode;
 
-  constructor(code: EmailVerificationErrorCode) {
-    super(SAFE_ERROR_MESSAGES[code]);
+  constructor(code: EmailVerificationErrorCode, options?: { cause?: unknown }) {
+    super(SAFE_ERROR_MESSAGES[code], options);
     this.code = code;
     this.name = "EmailVerificationError";
   }
 }
+
+/** What a failed mailbox lookup was (the error's name, its code and any
+ *  HTTP status), so health checks can tell a refused login from an outage.
+ *  Never its message: a mailbox server's reply can quote the account or mail. */
+const lookupFailureCause = (error: unknown): Error => {
+  const cause = new Error("Mailbox lookup failure");
+  cause.name = error instanceof Error ? error.name : "Error";
+  const code: unknown =
+    error instanceof Object ? Reflect.get(error, "code") : undefined;
+  const status: unknown =
+    error instanceof Object ? Reflect.get(error, "status") : undefined;
+  const text = error instanceof Error ? error.message : "";
+  const answered = /\b([45]\d\d)\b/u.exec(text)?.[1];
+  return Object.assign(
+    cause,
+    typeof code === "string" && /^[A-Za-z0-9_]{1,40}$/u.test(code)
+      ? { code }
+      : /AUTHENTICATIONFAILED|authentication failed|invalid credentials|LOGIN failed|invalid_grant/iu.test(
+            text,
+          )
+        ? { code: "AUTHENTICATIONFAILED" }
+        : {},
+    typeof status === "number"
+      ? { status }
+      : answered
+        ? { status: Number(answered) }
+        : {},
+  );
+};
 
 const invalidProfile = (): never => {
   throw new EmailVerificationError("invalid_profile");
@@ -484,7 +513,9 @@ export const retrieveEmailVerificationCode = async (
     messages = await lookup.find(input);
   } catch (error) {
     if (error instanceof EmailVerificationError) throw error;
-    throw new EmailVerificationError("lookup_failed");
+    throw new EmailVerificationError("lookup_failed", {
+      cause: lookupFailureCause(error),
+    });
   }
   return resolveEmailVerificationCode(messages, input);
 };
