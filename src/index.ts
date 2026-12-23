@@ -12,7 +12,13 @@ export * from "./inbound";
 export * from "./placement";
 export * from "./stores/inMemoryStateStore";
 export * from "./types";
-export * from "./utils";
+export {
+  cleanEmail,
+  stripHtml,
+  parseDate,
+  directionFor,
+  firstAddress,
+} from "./utils";
 export * from "./verification";
 export * from "./verification-imap";
 export * from "./webhooks/gmail";
@@ -21,3 +27,7 @@ export * from "./webhooks/resend";
 export * from "./send";
 
 export * from "./gmailRetry";
+
+export type { EmailAccess, EmailScope, EmailPurpose } from "./access";
+export * from "./sync";
+export * from "./hooks";

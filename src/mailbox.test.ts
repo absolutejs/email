@@ -1,10 +1,11 @@
+import { fixture } from "../tests/fixture";
 import { expect, test } from "bun:test";
 import { createGraphMailboxReader } from "./mailbox";
 test("Graph follows a mailbox continuation without forwarding credentials elsewhere", async () => {
   const seen: string[] = [];
   const url = "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=test";
   const reader = createGraphMailboxReader({
-    accessToken: "test",
+    access: fixture("microsoft"),
     fetch: Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         seen.push(String(input));

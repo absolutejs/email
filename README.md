@@ -118,12 +118,12 @@ const checker = createHealthChecker({
 
 Quiet is never broken: an app that hasn't sent or read mail passes.
 
-| Check | Audience | Impact | Fails when |
-| --- | --- | --- | --- |
-| `email_sending` "Email sending" | public | partial outage | Gmail refuses the account (401/403, fails at once until a send succeeds), or 3 sends in a row fail |
-| `email_mailbox_reads` "Inbox sync" | public | degraded | Gmail, Microsoft 365, IMAP or Resend refuses the account, or one provider's reads fail 3 in a row; rate limits only warn |
-| `email_push_subscriptions` | team | degraded | a Gmail watch or Graph subscription ran out without being renewed, or renewals fail 3 in a row |
-| `email_inbound_webhooks` | team | degraded | every recent notification is rejected (wrong Graph client state, unreadable Pub/Sub or Resend events); stray junk only warns |
+| Check                              | Audience | Impact         | Fails when                                                                                                                   |
+| ---------------------------------- | -------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `email_sending` "Email sending"    | public   | partial outage | Gmail refuses the account (401/403, fails at once until a send succeeds), or 3 sends in a row fail                           |
+| `email_mailbox_reads` "Inbox sync" | public   | degraded       | Gmail, Microsoft 365, IMAP or Resend refuses the account, or one provider's reads fail 3 in a row; rate limits only warn     |
+| `email_push_subscriptions`         | team     | degraded       | a Gmail watch or Graph subscription ran out without being renewed, or renewals fail 3 in a row                               |
+| `email_inbound_webhooks`           | team     | degraded       | every recent notification is rejected (wrong Graph client state, unreadable Pub/Sub or Resend events); stray junk only warns |
 
 Options: `windowMs` (5 min), `failAfter` (3), `graceMs` (2 min after start a
 failing check passes with `observed.wouldBe`), `exclude`, and `describe` to
@@ -144,7 +144,7 @@ import {
   parseGmailPubSubWebhook,
 } from "@absolutejs/email";
 
-const client = createGmailClient({ accessToken });
+const client = createGmailClient(access);
 const { messages, cursor } = await client.listHistory({ cursor: historyId });
 const normalized = await gmailMessagesToNormalized(client, messages, {
   accountEmail: "member@example.com",
@@ -159,7 +159,7 @@ import {
   microsoftMessagesToNormalized,
 } from "@absolutejs/email";
 
-const client = createMicrosoftGraphEmailClient({ accessToken });
+const client = createMicrosoftGraphEmailClient(access);
 const { messages, cursor } = await client.listDelta();
 const normalized = microsoftMessagesToNormalized(messages, {
   accountEmail: "member@example.com",
@@ -177,7 +177,7 @@ header blocks removed) so a host can act on a reply or preview it.
 ```ts
 import { resolveResendInboundEmail, stripQuotedReply } from "@absolutejs/email";
 
-const email = await resolveResendInboundEmail(resendApiKey, webhookBody);
+const email = await resolveResendInboundEmail(access, verifiedWebhookBody);
 if (email) {
   const alias = email.to.find((to) => to.address.startsWith("r+"));
   const words = stripQuotedReply(email.text, { maxLength: 4000 });
@@ -192,7 +192,8 @@ import { fetchImapMessages } from "@absolutejs/email";
 
 const result = await fetchImapMessages({
   accountEmail: "member@example.com",
-  auth: { pass: appPassword, user: "member@example.com" },
+  access,
+  user: "member@example.com",
   host: "imap.fastmail.com",
   port: 993,
   secure: true,
@@ -209,8 +210,34 @@ The default layout remains a code immediately following its configured marker.
 
 ## Host-controlled Gmail sending
 
-`sendGmailMessage(message, { fetch, signal })` sends a plain-text MIME message with up to five attachments (10 MB total). Bind `fetch` to host-authorized credentials and egress; the package never obtains credentials or grants approval. `buildOutgoingMime` is available for inspection. Supply a stable RFC Message-ID, and both `threadId` and `inReplyTo` for replies.
+`sendGmailMessage(message, { access, approve, ledger, signal })` sends a plain-text MIME message with up to five attachments (10 MB total). Use a host-issued access lease and a durable ledger. A custom fetch implementation must never replay writes or follow redirects. `buildOutgoingMime` is available for inspection. Supply a stable RFC Message-ID, and both `threadId` and `inReplyTo` for replies.
 
 Sending is a single attempt. `EmailSendError.outcome` distinguishes explicit rejection from `unknown`; never automatically retry an unknown send. Gmail's Message-ID is for reconciliation, not an idempotency guarantee. Hosts must gate exact input through approval and use durable execution before invoking this API.
 
 The /mailbox entry point exports createGmailMailboxReader, createGraphMailboxReader and createIMAPMailboxReader for message listing. Gmail and Graph include file attachments and support continuation cursors scoped to the selected mailbox. IMAP returns a bounded window with message bodies. The default IMAP reader shares the managed mailbox session used by the existing incremental adapter.
+
+## Migration to 0.15
+
+Stop older workers first. No OAuth refresh or credential database is bundled. All live clients, including mailbox and verification readers, use host-issued EmailAccess. Bind a verified tenant, mailbox ID and provider to a trusted client. For each request lease receives that scope plus purpose and target and returns the same scope and purpose, a short-lived secret and expiresAt in epoch milliseconds. Implement authorize as a live permission check for the exact target and purpose. Resolve and rotate credentials through the host broker. Keep targets, raw notifications, tokens and cursors out of logs. IMAP uses a leased TLS session per page with a hard lifetime and permission checks during the session. Custom transports are trusted and must honor abort, exact targets and redirect rejection. The generic fetchJson helper is internal.
+
+### Delivery
+
+Install TOOL_LEDGER_SCHEMA_SQL from @absolutejs/reliability 0.2.3. Use createPostgresToolLedger with a transaction runner, tenant, mailbox as account and protected results.save/load. Keep independent business key namespaces for sends and events. Equivalent backends must provide durable exact-input matching, single-use approvals, replay of verified results and reviewed resolution. In-memory doubles are for offline tests only.
+
+For sendGmailMessage provide approve(scope, message, fingerprint). Verify sender rights and the entire message including attachments against an independent grant. Return tenant, account, stable businessKey, authorizationId and expiresAt. Use the same business key for the same action across workers. Rechecks must return the same authorization and expiry. Never resubmit after uncertainty. Inspect ledger.pending(), stop outstanding workers, verify independent evidence and call resolve with the returned reviewId, businessKey, actor, evidence and reason. Confirm only with an exact verified result. A verified no-effect decision requires a new authorization before another attempt. Reconcile all old sends with provider records before cutover.
+
+### Sync
+
+Apply EMAIL_SYNC_SQL and createPostgresEmailPageStore. Supply a protected cursor codec bound to the provided context, live authorize checks and accept(tx, scope, revision, messages). Persist the entire page or enqueue an outbox using that same transaction. Never perform external effects there. Call syncEmailPage(scope, store, read) with a trusted adapter bound to that same tenant, provider, mailbox and stream. Use distinct stream IDs per folder and filter. The reader receives the authoritative cursor. Preserve Graph removal entries and bind folderId explicitly (default inbox). Graph uses per-folder delta URLs. Gmail history needs a verified baseline from a full sync. Watch renewal alone cannot advance the checkpoint. IMAP cursors include UIDVALIDITY and UID. Follow more even on sparse pages. Raw IMAP search expressions are retired.
+
+Inventory old checkpoints offline. Never copy an unscoped cursor or a bare IMAP UID. Rebuild and verify a full baseline before reset(scope, expectedRevision, {actor, evidence, reason, baseline}). Null starts an initial scan for Graph or IMAP. Authorize reset only after independent review. Expired cursors block sync until reviewed. Old memory stores have no reliable revision history. The new memory fixture requires synthetic mode and a matching prior revision. Manifest status tools use a host read-only scoped state view.
+
+### Webhooks
+
+All parse helpers and resolveResendInboundEmail are untrusted conversions. Use ingestEmailWebhook(request, options) on the original POST with a fixed owner, provider binding, Reliability ledger, authorize and handle. Bind the endpoint to a single trusted mailbox. Authorize the event identity and fingerprint and return a single-use authorizationId and stable expiresAt. Use handle to accept work durably. Review uncertain events like sends. Cap the raw request at 512 KiB. Never trust a caller-supplied verification key.
+
+- Gmail requires Pub/Sub OIDC, configured audience, serviceAccount, subscription and accountEmail. Supply keys using jose createRemoteJWKSet with trusted Google signing keys. Push messages only request sync from stored history.
+- Graph requires one tenant and application per batch, a rich subscription with encrypted resource data, validation token, directoryId, audience, subscription and clientState. Supply trusted Microsoft signing keys for that tenant. Configure subscription resource selection and rich certificate options. Basic notifications are excluded. Token validation authenticates the publisher. Treat each batch solely as a sync hint and use authoritative delta reads for mail. The batch digest excludes the renewable validation token.
+- Resend requires the Svix signing secret and exact recipient. Verify the original bytes before accepting the event. Use a scoped Resend lease for body retrieval.
+
+Run bash tests/verifyPostgres.sh with Docker to exercise synthetic credentials, provider signatures, a lost receipt, conflicting webhook deliveries and concurrent checkpoint acceptance. No live email provider is needed.

@@ -20,7 +20,7 @@ import {
 } from "../healthLog";
 
 const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
-const DEFAULT_PAGE_SIZE = 150;
+const DEFAULT_PAGE_SIZE = 100;
 
 export type MicrosoftGraphRecipient = {
   emailAddress?: {
@@ -60,6 +60,7 @@ export type MicrosoftEmailClient = {
   createOrRenewSubscription: (input: {
     changeType?: string;
     clientState: string;
+    rich?: { encryptionCertificate: string; encryptionCertificateId: string };
     expiration: Date;
     notificationUrl: string;
     resource?: string;
@@ -69,6 +70,7 @@ export type MicrosoftEmailClient = {
   listDelta: (input?: {
     cursor?: string | null;
     pageSize?: number;
+    folderId?: string;
   }) => Promise<EmailDeltaResult<MicrosoftGraphMessage>>;
   searchMessages: (input: {
     maxResults?: number;
@@ -82,14 +84,14 @@ const isPage = (value: unknown): value is MicrosoftGraphMessagePage =>
 const isSubscription = (value: unknown): value is MicrosoftGraphSubscription =>
   typeof value === "object" && value !== null;
 
-const deltaUrl = (pageSize: number) => {
+const deltaUrl = (pageSize: number, folder: string) => {
   const params = new URLSearchParams({
     $select:
       "id,internetMessageId,conversationId,subject,bodyPreview,body,from,toRecipients,ccRecipients,receivedDateTime,sentDateTime",
     $top: String(pageSize),
   });
 
-  return `${GRAPH_BASE}/me/messages/delta?${params.toString()}`;
+  return `${GRAPH_BASE}/me/mailFolders/${encodeURIComponent(folder)}/messages/delta?${params.toString()}`;
 };
 
 const searchUrl = (query: string, maxResults: number) => {
@@ -122,13 +124,30 @@ export const createMicrosoftGraphEmailClient = (
   fetcher: EmailFetch = fetch,
 ): MicrosoftEmailClient => ({
   createOrRenewSubscription: async (input) => {
+    if (
+      !input.clientState?.trim() ||
+      !input.notificationUrl?.startsWith("https://")
+    )
+      throw Error("Invalid Graph subscription");
+    if (
+      input.rich &&
+      (!input.rich.encryptionCertificate || !input.rich.encryptionCertificateId)
+    )
+      throw Error("Missing Graph certificate");
     const response = await fetchJson<MicrosoftGraphSubscription>(
       input.subscriptionId
         ? `${GRAPH_BASE}/subscriptions/${input.subscriptionId}`
         : `${GRAPH_BASE}/subscriptions`,
-      credential.accessToken,
+      credential,
       {
         body: JSON.stringify({
+          ...(input.rich && !input.subscriptionId
+            ? {
+                includeResourceData: true,
+                encryptionCertificate: input.rich.encryptionCertificate,
+                encryptionCertificateId: input.rich.encryptionCertificateId,
+              }
+            : {}),
           changeType: input.changeType ?? "created,updated",
           clientState: input.clientState,
           expirationDateTime: input.expiration.toISOString(),
@@ -141,7 +160,12 @@ export const createMicrosoftGraphEmailClient = (
     );
     const provider = { provider: "Microsoft 365" };
     if (!response.ok || !isSubscription(response.body)) {
-      recordEmailFailure("subscriptions", emailStatusKind(response.status), `Graph subscription ${input.subscriptionId ? "renewal" : "creation"} failed (${response.status})`, provider);
+      recordEmailFailure(
+        "subscriptions",
+        emailStatusKind(response.status),
+        `Graph subscription ${input.subscriptionId ? "renewal" : "creation"} failed (${response.status})`,
+        provider,
+      );
       return { expiration: null, id: input.subscriptionId ?? null };
     }
     const expiration = response.body.expirationDateTime
@@ -156,44 +180,85 @@ export const createMicrosoftGraphEmailClient = (
   getMessage: async (id) => {
     const response = await fetchJson<MicrosoftGraphMessage>(
       messageUrl(id),
-      credential.accessToken,
+      credential,
       {
         headers: { Prefer: 'outlook.body-content-type="text"' },
       },
       fetcher,
     );
-    return response.ok && isPage(response.body) ? response.body : null;
+    if (response.status === 404) return null;
+    if (!response.ok || !response.body?.id)
+      throw Error("Microsoft Graph read failed (" + response.status + ")");
+    return response.body;
   },
   listDelta: async (input = {}) => {
+    const folder = input.folderId ?? "inbox",
+      size = input.pageSize ?? DEFAULT_PAGE_SIZE;
+    if (
+      !folder ||
+      folder === "." ||
+      folder === ".." ||
+      !Number.isSafeInteger(size) ||
+      size < 1 ||
+      size > 100
+    )
+      throw Error("Invalid Graph folder or page size");
+    const initial = deltaUrl(size, folder);
+    function valid(value: string) {
+      try {
+        const u = new URL(value);
+        return (
+          typeof value === "string" &&
+          value.length <= 16384 &&
+          u.origin === "https://graph.microsoft.com" &&
+          !u.username &&
+          !u.password &&
+          !u.hash &&
+          u.pathname === new URL(initial).pathname &&
+          !!u.search
+        );
+      } catch {
+        return false;
+      }
+    }
+    if (input.cursor != null && !valid(input.cursor))
+      return { cursor: input.cursor, expired: true, messages: [] };
     const response = await fetchJson<MicrosoftGraphMessagePage>(
-      input.cursor ?? deltaUrl(input.pageSize ?? DEFAULT_PAGE_SIZE),
-      credential.accessToken,
+      input.cursor ?? initial,
+      credential,
       undefined,
       fetcher,
     );
-    if (!response.ok || !isPage(response.body)) {
-      return { cursor: input.cursor ?? null, messages: [] };
-    }
-
-    return {
-      cursor:
-        response.body["@odata.deltaLink"] ??
-        response.body["@odata.nextLink"] ??
-        input.cursor ??
-        null,
-      messages: response.body.value ?? [],
-    };
+    if (response.status === 410)
+      return { cursor: input.cursor ?? null, expired: true, messages: [] };
+    const body = response.body,
+      delta = body?.["@odata.deltaLink"],
+      next = body?.["@odata.nextLink"],
+      cursor = delta ?? next;
+    if (
+      !response.ok ||
+      !cursor ||
+      !valid(cursor) ||
+      !!delta === !!next ||
+      !Array.isArray(body?.value) ||
+      body.value.length > 1000 ||
+      body.value.some((m) => !m?.id) ||
+      (input.cursor === cursor && (next || body.value.length))
+    )
+      throw Error("Microsoft Graph delta failed (" + response.status + ")");
+    return { cursor, messages: body.value };
   },
   searchMessages: async ({ maxResults = 20, query }) => {
     const response = await fetchJson<MicrosoftGraphMessagePage>(
       searchUrl(query, Math.max(1, Math.min(100, maxResults))),
-      credential.accessToken,
+      credential,
       {
         headers: { Prefer: 'outlook.body-content-type="text"' },
       },
       fetcher,
     );
-    if (!response.ok || !isPage(response.body)) return [];
+    if (!response.ok || !Array.isArray(response.body?.value))
+      throw Error("Microsoft Graph search failed (" + response.status + ")");
 
     return response.body.value ?? [];
   },

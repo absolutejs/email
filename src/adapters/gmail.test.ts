@@ -1,8 +1,9 @@
+import { fixture } from "../../tests/fixture";
 import { expect, test } from "bun:test";
 import { createGmailClient } from "./gmail";
 import type { EmailFetch } from "../types";
 const client = (responses: Response[]) =>
-  createGmailClient({ accessToken: "fixture" }, (async () =>
+  createGmailClient(fixture("gmail"), (async () =>
     responses.shift()!) as EmailFetch);
 test("history never returns an advanced cursor after partial failure or page exhaustion", async () => {
   const first = () =>
@@ -81,9 +82,7 @@ test("bounded complete searches follow page tokens, deduplicate, and reject part
       messages: [{ id: "one" }, { id: "two", threadId: "thread" }],
     }),
   ];
-  const gmail = createGmailClient({ accessToken: "fixture" }, (async (
-    input,
-  ) => {
+  const gmail = createGmailClient(fixture("gmail"), (async (input) => {
     seen.push(new URL(String(input)));
     return pages.shift()!;
   }) as EmailFetch);

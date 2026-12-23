@@ -43,11 +43,4 @@ export type FetchJsonResult<T> = {
 
 export type EmailFetch = typeof fetch;
 
-export type TokenCredential = {
-  accessToken: string;
-};
-
-export type MailboxAuth = {
-  pass: string;
-  user: string;
-};
+export type TokenCredential = import("./access").EmailAccess;

@@ -1,5 +1,5 @@
-import { withImapMailbox } from "../imapSession";
-import type { MailboxAuth, NormalizedEmailMessage } from "../types";
+import { readImapPage, withImapMailbox } from "../imapSession";
+import type { NormalizedEmailMessage } from "../types";
 import { cleanEmail, directionFor, parseDate } from "../utils";
 import { observeMailboxReads } from "../healthLog";
 
@@ -7,7 +7,8 @@ const DEFAULT_LIMIT = 100;
 
 export type ImapMailboxConfig = {
   accountEmail: string;
-  auth: MailboxAuth;
+  user: string;
+  access: import("../access").EmailAccess;
   host: string;
   mailbox?: string;
   port?: number;
@@ -21,6 +22,8 @@ export type ImapFetchOptions = {
 };
 
 export type ImapFetchResult = {
+  expired?: boolean;
+  more?: boolean;
   cursor?: string | null;
   messages: NormalizedEmailMessage[];
 };
@@ -56,29 +59,24 @@ export const fetchImapMessages = async (
   config: ImapMailboxConfig,
   options: ImapFetchOptions = {},
 ): Promise<ImapFetchResult> =>
-  observeMailboxReads("IMAP", { listMessages: () => readImapMessages(config, options) }).listMessages();
+  observeMailboxReads("IMAP", {
+    listMessages: () => readImapMessages(config, options),
+  }).listMessages();
 
 const readImapMessages = async (
   config: ImapMailboxConfig,
   options: ImapFetchOptions,
 ): Promise<ImapFetchResult> => {
   return withImapMailbox(config, async (client) => {
-    const mailbox = client.mailbox;
-    const exists = mailbox ? mailbox.exists : 0;
-    const limit = options.limit ?? DEFAULT_LIMIT;
-    const min = Math.max(1, exists - limit + 1);
-    const sequence = exists > 0 ? `${min}:*` : "";
-    if (!sequence) return { cursor: options.cursor ?? null, messages: [] };
+    const page = await readImapPage(
+      client,
+      options.cursor,
+      options.limit ?? DEFAULT_LIMIT,
+      false,
+      !!options.since && !options.cursor,
+    );
     const messages: NormalizedEmailMessage[] = [];
-    let highestUid = Number(options.cursor ?? 0);
-    for await (const message of client.fetch(sequence, {
-      bodyParts: ["text"],
-      envelope: true,
-      headers: ["authentication-results"],
-      internalDate: true,
-      uid: true,
-    })) {
-      if (options.cursor && message.uid <= Number(options.cursor)) continue;
+    for (const message of page.items) {
       const occurredAt = parseDate(
         message.internalDate instanceof Date
           ? message.internalDate.toISOString()
@@ -92,7 +90,7 @@ const readImapMessages = async (
       }
       const text = message.bodyParts?.get("text")?.toString("utf8") ?? null;
       const from = addressList(message.envelope?.from)[0] ?? null;
-      highestUid = Math.max(highestUid, message.uid);
+
       messages.push({
         accountEmail: cleanEmail(config.accountEmail),
         authenticationResults: authenticationResultsFromHeaders(
@@ -101,7 +99,7 @@ const readImapMessages = async (
         bodyText: text,
         direction: directionFor(config.accountEmail, from?.address),
         from,
-        id: `imap:${config.accountEmail}:${message.uid}`,
+        id: `imap:${config.accountEmail}:${page.validity}:${message.uid}`,
         occurredAt,
         provider: "imap",
         raw: { uid: message.uid },
@@ -113,7 +111,9 @@ const readImapMessages = async (
     }
 
     return {
-      cursor: highestUid > 0 ? String(highestUid) : (options.cursor ?? null),
+      cursor: page.cursor,
+      expired: page.expired,
+      more: page.more,
       messages,
     };
   });

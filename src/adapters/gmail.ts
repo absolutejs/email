@@ -144,7 +144,7 @@ export const createGmailClient = (
   getMessage: async (id) => {
     const response = await fetchJson<GmailMessage>(
       `${GMAIL_API}/messages/${encodeURIComponent(id)}?format=full`,
-      credential.accessToken,
+      credential,
       undefined,
       fetcher,
     );
@@ -157,8 +157,10 @@ export const createGmailClient = (
   listHistory: async ({ cursor, maxPages = MAX_HISTORY_PAGES }) => {
     if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 100)
       throw new TypeError("maxPages must be between 1 and 100");
-    if (!cursor) return { cursor: null, expired: false, messages: [] };
+    if (!cursor) return { cursor: null, expired: true, messages: [] };
     const byId = new Map<string, { id: string; threadId?: string }>();
+    if (!/^\d{1,32}$/.test(cursor))
+      return { cursor, expired: true, messages: [] };
     let latestCursor = cursor;
     let pageToken: string | undefined;
 
@@ -170,7 +172,7 @@ export const createGmailClient = (
       if (pageToken) params.set("pageToken", pageToken);
       const response = await fetchJson<GmailHistoryResponse>(
         `${GMAIL_API}/history?${params.toString()}`,
-        credential.accessToken,
+        credential,
         undefined,
         fetcher,
       );
@@ -183,6 +185,7 @@ export const createGmailClient = (
       for (const entry of response.body.history ?? []) {
         for (const added of entry.messagesAdded ?? []) {
           const id = added.message?.id;
+          if (!id) throw Error("Incomplete Gmail history");
           if (id) {
             byId.set(
               id,
@@ -193,6 +196,7 @@ export const createGmailClient = (
           }
         }
         for (const message of entry.messages ?? []) {
+          if (!message.id) throw Error("Incomplete Gmail history");
           if (message.id) {
             byId.set(
               message.id,
@@ -205,6 +209,8 @@ export const createGmailClient = (
       }
       if (!response.body.historyId || !/^\d+$/.test(response.body.historyId))
         throw new Error("Gmail history response is missing a valid cursor");
+      if (BigInt(response.body.historyId) < BigInt(cursor) || byId.size > 10000)
+        throw Error("Invalid Gmail history page");
       latestCursor = response.body.historyId;
       pageToken = response.body.nextPageToken;
       if (!pageToken) break;
@@ -239,7 +245,7 @@ export const createGmailClient = (
       if (pageToken) params.set("pageToken", pageToken);
       const response = await fetchJson<GmailMessageListResponse>(
         `${GMAIL_API}/messages?${params.toString()}`,
-        credential.accessToken,
+        credential,
         undefined,
         fetcher,
       );
@@ -266,7 +272,7 @@ export const createGmailClient = (
   watch: async (topicName) => {
     const response = await fetchJson<GmailWatchResponse>(
       `${GMAIL_API}/watch`,
-      credential.accessToken,
+      credential,
       {
         body: JSON.stringify({
           labelIds: ["INBOX", "SENT"],
@@ -277,7 +283,12 @@ export const createGmailClient = (
       fetcher,
     );
     if (!response.ok || !response.body) {
-      recordEmailFailure("subscriptions", emailStatusKind(response.status), `Gmail watch failed (${response.status})`, { provider: "Gmail" });
+      recordEmailFailure(
+        "subscriptions",
+        emailStatusKind(response.status),
+        `Gmail watch failed (${response.status})`,
+        { provider: "Gmail" },
+      );
       throw new Error(`Gmail watch failed (${response.status})`);
     }
     const expiration = response.body.expiration

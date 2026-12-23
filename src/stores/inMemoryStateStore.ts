@@ -1,26 +1,42 @@
+import { ensure, id } from "../access";
 export type EmailSyncState = {
+  tenant: string;
   accountEmail: string;
-  cursor?: string | null;
   provider: string;
+  stream: string;
+  revision: number;
+  cursor?: string | null;
   subscriptionExpiration?: Date | null;
   subscriptionId?: string | null;
 };
-
+type Identity = Pick<
+  EmailSyncState,
+  "tenant" | "accountEmail" | "provider" | "stream"
+>;
 export type EmailSyncStateStore = {
-  get: (provider: string, accountEmail: string) => Promise<EmailSyncState | null>;
-  set: (state: EmailSyncState) => Promise<void>;
+  get: (owner: Identity) => Promise<EmailSyncState | null>;
 };
-
-export const createInMemoryEmailSyncStateStore = (): EmailSyncStateStore => {
-  const states = new Map<string, EmailSyncState>();
-  const key = (provider: string, accountEmail: string) =>
-    `${provider}:${accountEmail.toLowerCase()}`;
-
+export function createInMemoryEmailSyncStateStore(options: {
+  synthetic: true;
+}) {
+  ensure(options?.synthetic === true);
+  const map = new Map<string, EmailSyncState>();
+  function key({ tenant, provider, accountEmail, stream }: Identity) {
+    ensure([tenant, provider, accountEmail, stream].every(id));
+    return JSON.stringify([
+      tenant,
+      provider,
+      accountEmail.toLowerCase(),
+      stream,
+    ]);
+  }
   return {
-    get: async (provider, accountEmail) =>
-      states.get(key(provider, accountEmail)) ?? null,
-    set: async (state) => {
-      states.set(key(state.provider, state.accountEmail), state);
+    get: async (owner: Identity) =>
+      structuredClone(map.get(key(owner)) ?? null),
+    set: async (state: EmailSyncState) => {
+      const k = key(state);
+      ensure(state.revision === (map.get(k)?.revision ?? 0) + 1);
+      map.set(k, structuredClone(state));
     },
   };
-};
+}

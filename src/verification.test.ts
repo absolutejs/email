@@ -1,3 +1,4 @@
+import { fixture } from "../tests/fixture";
 import { gmailMessageToNormalized } from "./adapters/gmail";
 import { describe, expect, test } from "bun:test";
 import type { GmailClient } from "./adapters/gmail";
@@ -314,7 +315,7 @@ describe("provider lookups", () => {
     const requestUrls: string[] = [];
     let prefer = "";
     const client = createMicrosoftGraphEmailClient(
-      { accessToken: "secret-token" },
+      fixture("microsoft"),
       (async (input, init) => {
         const requestUrl = String(input);
         requestUrls.push(requestUrl);
@@ -363,7 +364,8 @@ describe("provider lookups", () => {
     const lookup = createImapVerificationMessageLookup({
       config: {
         accountEmail: "member@example.net",
-        auth: { pass: "app-password", user: "member@example.net" },
+        user: "member@example.net",
+        access: fixture("imap"),
         host: "imap.example.net",
       },
       fetch: async (_config, requested) => {

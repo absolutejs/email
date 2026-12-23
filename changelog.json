@@ -5,6 +5,44 @@
 		{
 			"changes": [
 				{
+					"kind": "breaking",
+					"summary": "Require mailbox leases, durable send approval, scoped sync and verified inbound delivery.",
+					"migration": {
+						"instruction": "Replace raw credentials with scoped leases, migrate cursors offline and use Reliability grants for sends and authenticated ingestion.",
+						"manual": true
+					},
+					"symbols": [
+						"createGmailClient",
+						"createMicrosoftGraphEmailClient",
+						"fetchImapMessages",
+						"createInMemoryEmailSyncStateStore",
+						"sendGmailMessage",
+						"fetchJson",
+						"fetchResendReceivedEmail",
+						"resolveResendInboundEmail",
+						"createGmailMailboxReader",
+						"createGraphMailboxReader",
+						"createIMAPMailboxReader",
+						"EmailSyncStateStore",
+						"EmailSyncState",
+						"TokenCredential",
+						"MailboxAuth",
+						"ImapMailboxConfig",
+						"EmailManifestRuntime",
+						"ImapFetchResult",
+						"MicrosoftEmailClient",
+						"GmailEmailSyncConfig",
+						"GraphEmailSyncConfig",
+						"IMAPEmailSyncConfig"
+					]
+				}
+			],
+			"date": "2026-12-22",
+			"version": "0.15.0"
+		},
+		{
+			"changes": [
+				{
 					"kind": "fixed",
 					"summary": "A failed mailbox lookup (EmailVerificationError lookup_failed) keeps its safe message but now carries a cause with only what the failure was: the error's name, its code (or AUTHENTICATIONFAILED for a refused login) and any HTTP status, never the provider's text. Health checks downstream, like Agent Exchange's email source, can tell a refused login from an outage. EmailVerificationError takes an optional { cause }",
 					"symbols": [

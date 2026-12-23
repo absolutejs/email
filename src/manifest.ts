@@ -19,6 +19,8 @@ import type { NormalizedEmailMessage } from "./types";
  * echoed by any tool.
  */
 export type EmailManifestRuntime = {
+  tenant: string;
+  stream: string;
   /** The mailbox the bound clients read. */
   accountEmail: string;
   gmail?: GmailClient;
@@ -51,31 +53,43 @@ const summarize = (message: NormalizedEmailMessage) => ({
 
 const listRecent = async (runtime: EmailManifestRuntime, limit: number) => {
   if (runtime.microsoft) {
-    const state = await runtime.stateStore?.get(
-      "microsoft",
-      runtime.accountEmail,
-    );
+    const state = await runtime.stateStore?.get({
+      tenant: runtime.tenant,
+      stream: runtime.stream,
+      provider: "microsoft",
+      accountEmail: runtime.accountEmail,
+    });
     const delta = await runtime.microsoft.listDelta({
       cursor: state?.cursor ?? null,
       pageSize: limit,
     });
 
+    if (delta.expired) throw Error("Mailbox resync requires review");
     return microsoftMessagesToNormalized(delta.messages.slice(0, limit), {
       accountEmail: runtime.accountEmail,
     });
   }
   if (runtime.imap) {
-    const result = await fetchImapMessages(runtime.imap, { limit });
+    const result = await fetchImapMessages(runtime.imap, {
+      limit,
+      since: new Date(0),
+    });
 
     return result.messages.slice(-limit);
   }
   if (runtime.gmail) {
-    const state = await runtime.stateStore?.get("gmail", runtime.accountEmail);
+    const state = await runtime.stateStore?.get({
+      tenant: runtime.tenant,
+      stream: runtime.stream,
+      provider: "gmail",
+      accountEmail: runtime.accountEmail,
+    });
     if (!state?.cursor) {
       return "gmail listing needs a stored history cursor — run a watch/history sync for this mailbox first (see the gmail-sync wiring recipe)";
     }
     const delta = await runtime.gmail.listHistory({ cursor: state.cursor });
 
+    if (delta.expired) throw Error("Mailbox resync requires review");
     return gmailMessagesToNormalized(
       runtime.gmail,
       delta.messages.slice(-limit),
@@ -131,13 +145,6 @@ export const manifest = defineManifest<
         example: "member@yoursite.com",
         key: "IMAP_USER",
         optional: true,
-      },
-      {
-        description:
-          "IMAP app password for the account — only for the imap-sync recipe.",
-        key: "IMAP_PASSWORD",
-        optional: true,
-        secret: true,
       },
     ],
   },
@@ -228,8 +235,12 @@ export const manifest = defineManifest<
         const statuses = await Promise.all(
           providers.map(async ([provider]) => {
             const state =
-              (await runtime.stateStore?.get(provider, runtime.accountEmail)) ??
-              null;
+              (await runtime.stateStore?.get({
+                tenant: runtime.tenant,
+                stream: runtime.stream,
+                provider: provider,
+                accountEmail: runtime.accountEmail,
+              })) ?? null;
 
             return {
               hasCursor: Boolean(state?.cursor),
@@ -252,46 +263,33 @@ export const manifest = defineManifest<
   wiring: [
     {
       description:
-        "Sync a member's Gmail: pull changed messages since the stored history cursor and normalize them. Pair with users.watch + parseGmailPubSubWebhook for push notifications.",
+        "Sync a member's Gmail: pull changed messages since the stored history cursor and normalize them. Pair with users.watch + ingestEmailWebhook for push notifications.",
       id: "default",
       server: {
         code: [
-          "// The host owns OAuth: mint the member's Gmail access token (scope",
-          "// https://www.googleapis.com/auth/gmail.readonly) from your auth layer.",
-          "// TODO: const accessToken = ...; const accountEmail = ...;",
-          "const gmail = createGmailClient({ accessToken });",
-          "const emailSyncState = createInMemoryEmailSyncStateStore();",
-          "",
-          "// On each sync (or Pub/Sub webhook): pull history and normalize.",
-          "// const state = await emailSyncState.get('gmail', accountEmail);",
-          "// const delta = await gmail.listHistory({ cursor: state?.cursor });",
-          "// const messages = await gmailMessagesToNormalized(gmail, delta.messages, { accountEmail });",
-          "// await emailSyncState.set({ accountEmail, cursor: delta.cursor, provider: 'gmail' });",
+          "const gmail = createGmailClient(access);",
+          "await syncEmailPage(scope, store, cursor => gmail.listHistory({cursor}));",
         ].join("\n"),
         imports: [
           {
             from: "@absolutejs/email",
-            names: [
-              "createGmailClient",
-              "createInMemoryEmailSyncStateStore",
-              "gmailMessagesToNormalized",
-            ],
+            names: ["createGmailClient", "syncEmailPage"],
           },
         ],
         placement: "module-scope",
       },
-      title: "Gmail sync (OAuth access token from your auth layer)",
+      title: "Gmail sync (scoped leases)",
     },
     {
       description:
-        "Sync an Outlook/Microsoft 365 mailbox with Graph message delta. Pair with createOrRenewSubscription + parseMicrosoftGraphWebhook for change notifications.",
+        "Sync an Outlook/Microsoft 365 mailbox with Graph message delta. Pair with createOrRenewSubscription + ingestEmailWebhook for change notifications.",
       id: "microsoft-sync",
       server: {
         code: [
           "// The host owns OAuth: mint the member's Microsoft Graph access token",
           "// (Mail.Read) from your auth layer.",
-          "// TODO: const accessToken = ...; const accountEmail = ...;",
-          "const outlook = createMicrosoftGraphEmailClient({ accessToken });",
+          "// TODO: const access = ...; const accountEmail = ...;",
+          "const outlook = createMicrosoftGraphEmailClient(access);",
           "",
           "// On each sync (or Graph webhook): pull the delta and normalize.",
           "// const delta = await outlook.listDelta({ cursor: storedCursor });",
@@ -312,13 +310,13 @@ export const manifest = defineManifest<
     },
     {
       description:
-        "Fetch a custom provider's mailbox over IMAP with an app password. The returned cursor (highest UID) makes the next fetch incremental.",
+        "Fetch a custom provider's mailbox over IMAP with an app password. The returned cursor (UIDVALIDITY and UID) makes the next fetch incremental.",
       id: "imap-sync",
       server: {
         code: [
           "const imapResult = await fetchImapMessages({",
           "\taccountEmail: ${env.IMAP_USER} ?? '',",
-          "\tauth: { pass: ${env.IMAP_PASSWORD} ?? '', user: ${env.IMAP_USER} ?? '' },",
+          "\taccess, user: accountEmail,",
           "\thost: ${env.IMAP_HOST} ?? ''",
           "});",
           "// imapResult.messages are normalized; persist imapResult.cursor for the next fetch.",

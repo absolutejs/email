@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/email",
-  "version": "0.14.2",
+  "version": "0.15.0",
   "description": "Provider-neutral email sync and inbound adapters for AbsoluteJS: Gmail, Microsoft Graph, IMAP, and Resend Inbound.",
   "repository": {
     "type": "git",
@@ -64,7 +64,7 @@
     }
   },
   "scripts": {
-    "build": "rm -rf dist && bun build src/index.ts src/mailbox.ts src/manifest.ts src/verification.ts src/verification-imap.ts src/health.ts src/placeholders.ts --outdir dist --root src --target=bun --external imapflow --external @absolutejs/health && tsc --emitDeclarationOnly --project tsconfig.build.json && absolute-manifest emit",
+    "build": "rm -rf dist && bun build src/index.ts src/mailbox.ts src/manifest.ts src/verification.ts src/verification-imap.ts src/health.ts src/placeholders.ts --outdir dist --root src --target=bun --external @absolutejs/reliability --external svix --external jose --external imapflow --external @absolutejs/health && tsc --emitDeclarationOnly --project tsconfig.build.json && absolute-manifest emit",
     "check:package": "bun run typecheck && bun run test && bun run build && bun run verify-package && absolute-changelog check",
     "format": "prettier --write \"./**/*.{js,ts,json,md}\"",
     "format:check": "prettier --check \"./**/*.{js,ts,json,md}\"",
@@ -76,13 +76,18 @@
   },
   "dependencies": {
     "@absolutejs/manifest": "^0.10.0",
-    "typebox": "^1.4.8",
-    "imapflow": "^1.4.1"
+    "@absolutejs/reliability": "0.2.3",
+    "imapflow": "^1.4.1",
+    "jose": "^6.3.1",
+    "svix": "^2.11.2",
+    "typebox": "^1.4.8"
   },
   "devDependencies": {
     "@absolutejs/changelog": "^0.9.1",
     "@absolutejs/health": "0.7.0",
     "@types/bun": "1.3.14",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.0",
     "prettier": "^3.9.0",
     "typescript": "5.9.3"
   },

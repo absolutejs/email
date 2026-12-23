@@ -1,3 +1,4 @@
+import { type EmailAccess, transport } from "../access";
 // Resend Inbound: the `email.received` webhook carries METADATA ONLY (ids,
 // addresses, subject) — the body and headers must be fetched from the
 // received-emails API with the event's email_id.
@@ -122,6 +123,7 @@ const eventDataToInbound = (
  *  (`{ type, data: {…} }`) and the bare data object; any other event type is
  *  rejected with null. The result has no body — see
  *  `fetchResendReceivedEmail`. */
+/** Untrusted normalization only. Use ingestEmailWebhook before accepting any event. */
 export const parseResendInboundWebhook = (
   body: unknown,
 ): InboundEmailMessage | null => {
@@ -131,7 +133,13 @@ export const parseResendInboundWebhook = (
   const source = isRecord(body.data) ? body.data : body;
   const inbound = eventDataToInbound(source);
   if (inbound) recordEmailSuccess("inbound", { provider: "Resend" });
-  else recordEmailFailure("inbound", "rejected", "unreadable email.received event", { provider: "Resend" });
+  else
+    recordEmailFailure(
+      "inbound",
+      "rejected",
+      "unreadable email.received event",
+      { provider: "Resend" },
+    );
 
   return inbound;
 };
@@ -140,17 +148,25 @@ export const parseResendInboundWebhook = (
  *  headers). Returns null when the API rejects the request or the payload
  *  can't be normalized; a network failure never throws. */
 export const fetchResendReceivedEmail = async (
-  apiKey: string,
+  access: EmailAccess,
   emailId: string,
   fetcher: EmailFetch = fetch,
 ): Promise<InboundEmailMessage | null> => {
-  const response = await fetcher(
-    `${RESEND_API}/emails/receiving/${encodeURIComponent(emailId)}`,
-    { headers: { Authorization: `Bearer ${apiKey}` } },
-  ).catch(() => null);
+  const response = await transport(
+    access,
+    "resend",
+    fetcher,
+  )(`${RESEND_API}/emails/receiving/${encodeURIComponent(emailId)}`, {}).catch(
+    () => null,
+  );
   if (!response?.ok) {
     const status = response?.status ?? 0;
-    recordEmailFailure("mailbox", emailStatusKind(status), `Resend answered ${status || "nothing"}`, { provider: "Resend" });
+    recordEmailFailure(
+      "mailbox",
+      emailStatusKind(status),
+      `Resend answered ${status || "nothing"}`,
+      { provider: "Resend" },
+    );
     return null;
   }
   recordEmailSuccess("mailbox", { provider: "Resend" });
@@ -169,7 +185,7 @@ export const fetchResendReceivedEmail = async (
 /** Webhook event + fetched body in one call: the event is authoritative for
  *  routing (envelope recipients), the fetch supplies text/html/headers. */
 export const resolveResendInboundEmail = async (
-  apiKey: string,
+  access: EmailAccess,
   body: unknown,
   fetcher: EmailFetch = fetch,
 ): Promise<InboundEmailMessage | null> => {
@@ -177,11 +193,11 @@ export const resolveResendInboundEmail = async (
   if (!event) return null;
   if (event.text !== undefined || event.html !== undefined) return event;
   const received = await fetchResendReceivedEmail(
-    apiKey,
+    access,
     event.emailId,
     fetcher,
   );
-  if (!received) return event;
+  if (!received) throw Error("Resend body unavailable");
 
   return {
     ...received,

@@ -15,15 +15,21 @@ export type GmailPubSubPayload = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** Untrusted normalization only. Use ingestEmailWebhook before accepting any event. */
 export const parseGmailPubSubWebhook = (
   body: unknown,
 ): GmailPubSubPayload | null => {
   const payload = readGmailPubSub(body);
   if (payload) recordEmailSuccess("inbound", { provider: "Gmail" });
   else
-    recordEmailFailure("inbound", "rejected", "unreadable Pub/Sub notification", {
-      provider: "Gmail",
-    });
+    recordEmailFailure(
+      "inbound",
+      "rejected",
+      "unreadable Pub/Sub notification",
+      {
+        provider: "Gmail",
+      },
+    );
 
   return payload;
 };

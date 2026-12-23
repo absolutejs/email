@@ -11,6 +11,7 @@ export type MicrosoftGraphWebhookPayload = {
   subscriptionId: string;
 };
 
+/** Untrusted normalization only. Use ingestEmailWebhook before accepting any event. */
 export const parseMicrosoftGraphWebhook = (
   body: MicrosoftGraphWebhookBody,
   expectedClientState?: string | null,
@@ -24,7 +25,12 @@ export const parseMicrosoftGraphWebhook = (
   const provider = { provider: "Microsoft 365" };
   if (accepted.length > 0) recordEmailSuccess("inbound", provider);
   else if (items.length > 0)
-    recordEmailFailure("inbound", "rejected", "client state did not match", provider);
+    recordEmailFailure(
+      "inbound",
+      "rejected",
+      "client state did not match",
+      provider,
+    );
 
   return accepted;
 };

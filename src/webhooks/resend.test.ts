@@ -1,3 +1,4 @@
+import { fixture } from "../../tests/fixture";
 import { describe, expect, test } from "bun:test";
 import type { EmailFetch } from "../types";
 import {
@@ -69,7 +70,7 @@ describe("parseResendInboundWebhook", () => {
 describe("fetchResendReceivedEmail", () => {
   test("reads body + threading headers from the receiving API", async () => {
     const received = await fetchResendReceivedEmail(
-      "re_key",
+      fixture("resend"),
       "rcv_123",
       fetchStub(200, {
         from: "dan@trinity.com",
@@ -92,7 +93,11 @@ describe("fetchResendReceivedEmail", () => {
 
   test("returns null on a rejected request", async () => {
     expect(
-      await fetchResendReceivedEmail("re_key", "rcv_x", fetchStub(404, {})),
+      await fetchResendReceivedEmail(
+        fixture("resend"),
+        "rcv_x",
+        fetchStub(404, {}),
+      ),
     ).toBeNull();
   });
 });
@@ -100,7 +105,7 @@ describe("fetchResendReceivedEmail", () => {
 describe("resolveResendInboundEmail", () => {
   test("keeps the event's routing and takes the fetched body", async () => {
     const email = await resolveResendInboundEmail(
-      "re_key",
+      fixture("resend"),
       envelope,
       fetchStub(200, {
         from: "someone-else@trinity.com",

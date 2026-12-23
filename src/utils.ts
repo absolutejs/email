@@ -1,3 +1,4 @@
+import { transport, type EmailAccess } from "./access";
 import type { EmailAddress, EmailFetch, FetchJsonResult } from "./types";
 import {
   emailStatusKind,
@@ -52,19 +53,24 @@ const apiProvider = (input: string) => {
 
 export const fetchJson = async <T>(
   input: string,
-  accessToken: string,
+  access: EmailAccess,
   init?: RequestInit,
   fetcher: EmailFetch = fetch,
 ): Promise<FetchJsonResult<T>> => {
-  const response = await fetcher(input, {
+  const provider = apiProvider(input);
+  if (!provider) throw Error("Unexpected email origin");
+  const response = await transport(
+    access,
+    provider === "Gmail" ? "gmail" : "microsoft",
+    fetcher,
+  )(input, {
     ...init,
     headers: {
-      Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
       ...(init?.headers ?? {}),
     },
   }).catch(() => null);
-  const provider = apiProvider(input);
+
   const status = response?.status ?? 0;
   if (provider && (response?.ok || status === 404))
     recordEmailSuccess("mailbox", { provider });
