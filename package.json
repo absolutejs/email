@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/email",
-  "version": "0.15.1",
+  "version": "0.15.2",
   "description": "Provider-neutral email sync and inbound adapters for AbsoluteJS: Gmail, Microsoft Graph, IMAP, and Resend Inbound.",
   "repository": {
     "type": "git",
@@ -16,7 +16,9 @@
   "author": "Alex Kahn",
   "type": "module",
   "absolutejs": {
-    "manifestContract": 2
+    "manifestContract": 2,
+    "doctorContract": 1,
+    "doctorHostChecks": true
   },
   "files": [
     "CHANGELOG.md",
@@ -30,7 +32,8 @@
     "dist/verification.js",
     "dist/mailbox.js",
     "dist/health.js",
-    "dist/placeholders.js"
+    "dist/placeholders.js",
+    "diagnostics.mjs"
   ],
   "exports": {
     ".": {
@@ -61,7 +64,8 @@
     "./placeholders": {
       "types": "./dist/placeholders.d.ts",
       "import": "./dist/placeholders.js"
-    }
+    },
+    "./diagnostics": "./diagnostics.mjs"
   },
   "scripts": {
     "build": "rm -rf dist && bun build src/index.ts src/mailbox.ts src/manifest.ts src/verification.ts src/verification-imap.ts src/health.ts src/placeholders.ts --outdir dist --root src --target=bun --external @absolutejs/reliability --external svix --external jose --external imapflow --external @absolutejs/health && tsc --emitDeclarationOnly --project tsconfig.build.json && absolute-manifest emit",
