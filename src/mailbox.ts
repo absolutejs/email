@@ -326,7 +326,15 @@ export const createGmailMailboxReader = (
       };
 
       ensure(
-        !listJson.nextPageToken || listJson.nextPageToken !== input?.cursor,
+        listJson.nextPageToken === undefined ||
+          (typeof listJson.nextPageToken === "string" &&
+            listJson.nextPageToken.trim().length > 0 &&
+            listJson.nextPageToken !== input?.cursor),
+      );
+      ensure(
+        listJson.messages === undefined ||
+          (Array.isArray(listJson.messages) &&
+            listJson.messages.length <= size),
       );
       const messages = await sequential(
         listJson.messages ?? [],
@@ -474,12 +482,15 @@ export const createGraphMailboxReader = (
         "@odata.nextLink"?: string;
       };
 
-      if (input?.cursor && listJson["@odata.nextLink"] === input.cursor)
-        throw new Error("Graph continuation failed to advance");
-      ensure(Array.isArray(listJson.value));
+      ensure(Array.isArray(listJson.value) && listJson.value.length <= size);
       const continuation = listJson["@odata.nextLink"];
-      if (continuation) {
+      if (continuation !== undefined) {
+        ensure(
+          typeof continuation === "string" && continuation.trim().length > 0,
+        );
         const next = new URL(continuation);
+        if (next.href === pageUrl.href)
+          throw new Error("Graph continuation failed to advance");
         ensure(
           next.origin === url.origin &&
             next.pathname === url.pathname &&

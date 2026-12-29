@@ -5,6 +5,19 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "Reject oversized Gmail and Graph mailbox pages before detail reads, invalid continuation tokens and non-advancing Graph links.",
+					"symbols": [
+						"createGraphMailboxReader"
+					]
+				}
+			],
+			"date": "2026-12-29",
+			"version": "0.15.3"
+		},
+		{
+			"changes": [
+				{
 					"kind": "added",
 					"summary": "Ship offline email diagnostics through the ./diagnostics export for Doctor 0.147.0 and later."
 				}
