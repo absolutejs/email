@@ -5,6 +5,16 @@
 		{
 			"changes": [
 				{
+					"kind": "added",
+					"summary": "Ship offline email diagnostics through the ./diagnostics export for Doctor 0.147.0 and later."
+				}
+			],
+			"date": "2026-12-29",
+			"version": "0.15.2"
+		},
+		{
+			"changes": [
+				{
 					"kind": "fixed",
 					"summary": "Parse quoted and repeated Gmail recipient headers consistently and reject combined addresses in single-mailbox fields."
 				}
