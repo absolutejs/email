@@ -1,3 +1,4 @@
+import { parseMailbox, parseMailboxList } from "../inbound";
 import type {
   EmailDeltaResult,
   EmailFetch,
@@ -119,23 +120,6 @@ const collectPartText = (part: GmailMessagePart | undefined): string | null => {
 
   return nested ?? null;
 };
-
-const parseAddress = (value: string | null | undefined) => {
-  const raw = value ?? "";
-  const bracket = raw.match(/^(.*)<([^>]+)>$/u);
-  if (!bracket) return { address: cleanEmail(raw), name: null };
-
-  return {
-    address: cleanEmail(bracket[2]),
-    name: bracket[1]?.replace(/^"|"$/gu, "").trim() || null,
-  };
-};
-
-const parseAddressList = (value: string | null | undefined) =>
-  (value ?? "")
-    .split(",")
-    .map(parseAddress)
-    .filter((item) => item.address);
 
 export const createGmailClient = (
   credential: TokenCredential,
@@ -310,17 +294,17 @@ export const gmailMessageToNormalized = (
   input: { accountEmail: string },
 ): NormalizedEmailMessage | null => {
   if (!message.id) return null;
-  const from = parseAddress(header(message, "from"));
-  const to = parseAddressList(header(message, "to"));
+  const from = parseMailbox(headerValues(message, "from").join(","));
+  const to = parseMailboxList(headerValues(message, "to"));
   const bodyText = collectPartText(message.payload);
 
   return {
     accountEmail: cleanEmail(input.accountEmail),
     authenticationResults: headerValues(message, "authentication-results"),
     bodyText,
-    cc: parseAddressList(header(message, "cc")),
-    direction: directionFor(input.accountEmail, from.address),
-    from: from.address ? from : null,
+    cc: parseMailboxList(headerValues(message, "cc")),
+    direction: directionFor(input.accountEmail, from?.address),
+    from,
     id: message.id,
     occurredAt: parseDate(message.internalDate),
     provider: "gmail",

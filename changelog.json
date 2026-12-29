@@ -5,12 +5,22 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "Parse quoted and repeated Gmail recipient headers consistently and reject combined addresses in single-mailbox fields."
+				}
+			],
+			"date": "2026-12-29",
+			"version": "0.15.1"
+		},
+		{
+			"changes": [
+				{
 					"kind": "breaking",
-					"summary": "Require mailbox leases, durable send approval, scoped sync and verified inbound delivery.",
 					"migration": {
 						"instruction": "Replace raw credentials with scoped leases, migrate cursors offline and use Reliability grants for sends and authenticated ingestion.",
 						"manual": true
 					},
+					"summary": "Require mailbox leases, durable send approval, scoped sync and verified inbound delivery.",
 					"symbols": [
 						"createGmailClient",
 						"createMicrosoftGraphEmailClient",
