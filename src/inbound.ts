@@ -24,47 +24,54 @@ export type InboundEmailMessage = {
   to: EmailAddress[];
 };
 
-const MAILBOX_PATTERN = /^\s*(?:"?([^"<]*?)"?\s*)?<([^<>\s]+@[^<>\s]+)>\s*$/u;
-const BARE_ADDRESS_PATTERN = /^[^\s<>,;"']+@[^\s<>,;"']+$/u;
+const ADDRESS = /^[^\s@<>,;:"()]+@[^\s@<>,;:"()]+$/u;
+const QUOTED_NAME = /^"((?:[^"\\]|\\.)*)"$/u;
 
-/** Parse one RFC 5322 mailbox (`Jane <jane@x.com>` or `jane@x.com`). */
+/** A single mailbox must never implicitly select one recipient from a list. */
 export const parseMailbox = (
   value: string | null | undefined,
 ): EmailAddress | null => {
-  const raw = (value ?? "").trim();
-  if (!raw) return null;
-  const bracketed = raw.match(MAILBOX_PATTERN);
-  if (bracketed) {
-    const [, name, address] = bracketed;
-    if (!address) return null;
-    const cleanName = (name ?? "").trim();
-
-    return {
-      address: address.toLowerCase(),
-      name: cleanName || null,
-    };
-  }
-  if (BARE_ADDRESS_PATTERN.test(raw)) {
-    return { address: raw.toLowerCase(), name: null };
-  }
-  const embedded = raw.match(/[^\s<>,;"']+@[^\s<>,;"']+/u);
-
-  return embedded ? { address: embedded[0].toLowerCase(), name: null } : null;
+  if (!value || /[\r\n\0]/u.test(value)) return null;
+  const raw = value.trim();
+  if (ADDRESS.test(raw)) return { address: raw.toLowerCase(), name: null };
+  const open = raw.indexOf("<");
+  if (open < 0 || !raw.endsWith(">")) return null;
+  const address = raw.slice(open + 1, -1).trim();
+  if (!ADDRESS.test(address)) return null;
+  const label = raw.slice(0, open).trim();
+  const quoted = QUOTED_NAME.exec(label);
+  if (!quoted && /["@>,;:]/u.test(label)) return null;
+  const name = quoted ? quoted[1]?.replace(/\\(.)/gu, "$1").trim() : label;
+  return { address: address.toLowerCase(), name: name || null };
 };
 
-/** Parse a header-style list (`a@x.com, Jane <j@y.com>`) or an array of
- *  mailboxes, dropping anything that isn't an address. */
+// Scan once, keeping commas and escaped quotes inside quoted display names.
+const splitHeader = (value: string | null | undefined) => {
+  if (!value || /[\r\n\0]/u.test(value)) return [];
+  const parts: string[] = [];
+  let quoted = false;
+  let start = 0;
+  for (let index = 0; index < value.length; index++) {
+    const char = value[index];
+    if (quoted && char === "\\") index++;
+    else if (char === '"') quoted = !quoted;
+    else if (!quoted && (char === "," || char === ";")) {
+      parts.push(value.slice(start, index));
+      start = index + 1;
+    }
+  }
+  if (!quoted) parts.push(value.slice(start));
+  return parts;
+};
+
+/** Parse header lists, including repeated To/Cc fields. */
 export const parseMailboxList = (
   value: string | (string | null | undefined)[] | null | undefined,
-): EmailAddress[] => {
-  const entries = Array.isArray(value)
-    ? value
-    : (value ?? "").split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/u);
-
-  return entries
-    .map((entry) => parseMailbox(entry))
+): EmailAddress[] =>
+  (Array.isArray(value) ? value : [value])
+    .flatMap(splitHeader)
+    .map(parseMailbox)
     .filter((entry): entry is EmailAddress => entry !== null);
-};
 
 // Where the human's words stop and the quoted history / signature begins.
 // Each pattern is anchored to a line start; the earliest match wins.

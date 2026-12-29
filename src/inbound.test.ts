@@ -92,3 +92,53 @@ describe("replyPreview", () => {
     expect(replyPreview("abcdefghijklmnop", 8)).toBe("abcdefg…");
   });
 });
+
+test("single mailbox rejects combined or malformed recipients", () => {
+  for (const input of [
+    "a@x.com, b@y.com",
+    "a@x.com Bob <b@y.com>",
+    "a@x.com@z.com",
+    "A <a@x.com,b@y.com>",
+    "a@x.com\r\nBcc: b@y.com",
+  ])
+    expect(parseMailbox(input)).toBeNull();
+});
+test("lists preserve quoted names, escaped quotes, apostrophes and repeated headers", () => {
+  expect(
+    parseMailboxList([
+      '"Doe, \\"JJ\\"" <j@y.com>, a@x.com',
+      "o'neil@x.com; B <b@y.com>",
+    ]),
+  ).toEqual([
+    { address: "j@y.com", name: 'Doe, "JJ"' },
+    { address: "a@x.com", name: null },
+    { address: "o'neil@x.com", name: null },
+    { address: "b@y.com", name: "B" },
+  ]);
+});
+test("Gmail handles repeated recipients and ambiguous senders", async () => {
+  const { gmailMessageToNormalized } = await import("./adapters/gmail");
+  const message = gmailMessageToNormalized(
+    {
+      id: "one",
+      payload: {
+        headers: [
+          { name: "from", value: "a@example.com, b@example.com" },
+          {
+            name: "to",
+            value: '"Lee, Pat" <pat@example.com>, bob@example.com',
+          },
+          { name: "To", value: "sue@example.com" },
+        ],
+      },
+    },
+    { accountEmail: "me@example.com" },
+  );
+  expect(message?.from).toBeNull();
+  expect(message?.to.map((item) => item.address)).toEqual([
+    "pat@example.com",
+    "bob@example.com",
+    "sue@example.com",
+  ]);
+  expect(message?.to[0]?.name).toBe("Lee, Pat");
+});
